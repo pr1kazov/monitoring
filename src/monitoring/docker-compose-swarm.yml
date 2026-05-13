@@ -1,0 +1,453 @@
+version: '3.8'
+
+services:
+  # ==================== 1. INFRASTRUCTURE ====================
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../services/database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app-overlay-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    ports:
+      - "15672:15672"
+    networks:
+      - app-overlay-network
+    deploy:
+      mode: replicated
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3    # ==================== 2. JAVA MICROSERVICES ====================
+  # ==================== 2. JAVA MICROSERVICES ====================
+  session-service:
+    image: prikazov/session-serviceatest:latest
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/users_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_DATABASE_PLATFORM: org.hibernate.dialect.PostgreSQLDialect
+      SPRING_PROFILES_ACTIVE: docker
+    networks:
+      - app-overlay-network
+    deploy:
+      mode: replicated
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 20s
+        max_attempts: 8
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+
+  hotel-service:
+    image: prikazov/hotel-serviceatest:latest
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/hotels_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_DATABASE_PLATFORM: org.hibernate.dialect.PostgreSQLDialect
+      SPRING_PROFILES_ACTIVE: docker
+    networks:
+      - app-overlay-network
+    deploy:
+      mode: replicated
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 20s
+        max_attempts: 8
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+
+  payment-service:
+    image: prikazov/payment-serviceatest:latest
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payments_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_DATABASE_PLATFORM: org.hibernate.dialect.PostgreSQLDialect
+      SPRING_PROFILES_ACTIVE: docker
+    networks:
+      - app-overlay-network
+    deploy:
+      mode: replicated
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 20s
+        max_attempts: 8
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+
+  loyalty-service:
+    image: prikazov/loyalty-serviceatest:latest
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/balances_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_DATABASE_PLATFORM: org.hibernate.dialect.PostgreSQLDialect
+      SPRING_PROFILES_ACTIVE: docker
+    networks:
+      - app-overlay-network
+    deploy:
+      mode: replicated
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 20s
+        max_attempts: 8
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+
+  report-service:
+    image: prikazov/report-serviceatest:latest
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/statistics_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_DATABASE_PLATFORM: org.hibernate.dialect.PostgreSQLDialect
+      RABBIT_MQ_HOST: rabbitmq
+      RABBIT_MQ_PORT: 5672
+      RABBIT_MQ_USER: guest
+      RABBIT_MQ_PASSWORD: guest
+      SPRING_PROFILES_ACTIVE: docker
+    networks:
+      - app-overlay-network
+    deploy:
+      mode: replicated
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 20s
+        max_attempts: 8
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+
+  booking-service:
+    image: prikazov/booking-serviceatest:latest
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/reservations_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_DATABASE_PLATFORM: org.hibernate.dialect.PostgreSQLDialect
+      RABBIT_MQ_HOST: rabbitmq
+      RABBIT_MQ_PORT: 5672
+      RABBIT_MQ_USER: guest
+      RABBIT_MQ_PASSWORD: guest
+      HOTEL_SERVICE_HOST: hotel-service
+      HOTEL_SERVICE_PORT: 8082
+      PAYMENT_SERVICE_HOST: payment-service
+      PAYMENT_SERVICE_PORT: 8084
+      LOYALTY_SERVICE_HOST: loyalty-service
+      LOYALTY_SERVICE_PORT: 8085
+      SPRING_PROFILES_ACTIVE: docker
+    networks:
+      - app-overlay-network
+    deploy:
+      mode: replicated
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 20s
+        max_attempts: 8
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+
+  gateway-service:
+    image: prikazov/gateway-serviceatest:latest
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/users_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_DATABASE_PLATFORM: org.hibernate.dialect.PostgreSQLDialect
+      SESSION_SERVICE_HOST: session-service
+      SESSION_SERVICE_PORT: 8081
+      HOTEL_SERVICE_HOST: hotel-service
+      HOTEL_SERVICE_PORT: 8082
+      BOOKING_SERVICE_HOST: booking-service
+      BOOKING_SERVICE_PORT: 8083
+      PAYMENT_SERVICE_HOST: payment-service
+      PAYMENT_SERVICE_PORT: 8084
+      LOYALTY_SERVICE_HOST: loyalty-service
+      LOYALTY_SERVICE_PORT: 8085
+      REPORT_SERVICE_HOST: report-service
+      REPORT_SERVICE_PORT: 8086
+      SPRING_PROFILES_ACTIVE: docker
+    networks:
+      - app-overlay-network
+    ports:
+      - "8087:8087"
+    deploy:
+      mode: replicated
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 20s
+        max_attempts: 8
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M  
+# ==================== 3. PROXY & MANAGEMENT ====================
+  nginx-proxy:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - app-overlay-network
+    deploy:
+      mode: replicated
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+        delay: 10s
+        max_attempts: 8
+      resources:
+        limits:
+          memory: 128M
+  portainer:
+    image: portainer/portainer-ce:latest
+    ports:
+      - "9000:9000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+    networks:
+      - app-overlay-network
+    deploy:
+      mode: replicated
+      replicas: 1
+
+  # ==================== 4. MONITORING STACK ====================
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.enable-lifecycle'
+    ports:
+      - "9090:9090"
+    networks:
+      - app-overlay-network
+    volumes:
+      - prometheus_data:/prometheus
+    configs:
+      - source: prometheus_config
+        target: /etc/prometheus/prometheus.yml
+      - source: alerts_config
+        target: /etc/prometheus/alerts.yml
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement: { constraints: [node.role == manager] }
+      restart_policy: { condition: any }
+
+  loki:
+    image: grafana/loki:2.9.0
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "3100:3100"
+    networks:
+      - app-overlay-network
+    volumes:
+      - loki_data:/loki
+    configs:
+      - source: loki_config
+        target: /etc/loki/local-config.yaml
+    deploy:
+      mode: replicated
+      replicas: 1
+
+  promtail:
+    image: grafana/promtail:2.9.0
+    command: -config.file=/etc/promtail/config.yml
+    networks:
+      - app-overlay-network
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    configs:
+      - source: promtail_config
+        target: /etc/promtail/config.yml
+    deploy:
+      mode: global
+      resources: { limits: { memory: 256M } }
+
+  grafana:
+    image: grafana/grafana:10.2.0
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+    networks:
+      - app-overlay-network
+    volumes:
+      - grafana_data:/var/lib/grafana
+    configs:
+      - source: grafana_datasources
+        target: /etc/grafana/provisioning/datasources/datasources.yml
+      - source: grafana_dashboards
+        target: /etc/grafana/provisioning/dashboards/dashboards.yml
+    deploy:
+      mode: replicated
+      replicas: 1
+
+  alertmanager:
+    image: prom/alertmanager:v0.26.0
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+    ports:
+      - "9093:9093"
+    networks:
+      - app-overlay-network
+    volumes:
+      - alertmanager_data:/alertmanager
+    configs:
+      - source: alertmanager_config_v3
+        target: /etc/alertmanager/alertmanager.yml
+    secrets:
+      - telegram_bot_token
+      - email_password
+    deploy:
+      mode: replicated
+      replicas: 1
+      restart_policy: { condition: on-failure, delay: 5s, max_attempts: 3 }
+
+  node-exporter:
+    image: prom/node-exporter:v1.7.0
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    networks:
+      - app-overlay-network
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    deploy:
+      mode: global
+    ports:
+      - "9100:9100"
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.47.0
+    networks:
+      - app-overlay-network
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    deploy:
+      mode: global
+    ports:
+      - "8080:8080"
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.24.0
+    command: ['--config.file=/config/blackbox.yml']
+    networks:
+      - app-overlay-network
+    volumes:
+      - ./prometheus/blackbox.yml:/config/blackbox.yml:ro
+    deploy:
+      mode: replicated
+      replicas: 1
+    ports:
+      - "9115:9115"
+
+# ==================== NETWORKS & STORAGE ====================
+networks:
+  app-overlay-network:
+    external: true
+    name: app-overlay-network
+
+volumes:
+  postgres_data:
+  portainer_data:
+  prometheus_data:
+  loki_data:
+  grafana_data:
+  alertmanager_data:
+
+# ==================== CONFIGS (IaC) ====================
+configs:
+  prometheus_config:
+    file: ./prometheus/prometheus.yml
+  alerts_config:
+    file: ./prometheus/alerts.yml
+  loki_config:
+    file: ./loki/loki-local-config.yml
+  promtail_config:
+    file: ./loki/promtail-config.yml
+  alertmanager_config_v3:
+    file: ./alertmanager/alertmanager.yml
+  grafana_datasources:
+    file: ./grafana/provisioning/datasources.yml
+  grafana_dashboards:
+    file: ./grafana/provisioning/dashboards.yml
+
+# ==================== SECRETS ====================
+secrets:
+  telegram_bot_token:
+    external: true
+  email_password:
+    external: true

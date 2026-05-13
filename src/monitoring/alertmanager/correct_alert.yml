@@ -1,0 +1,37 @@
+global:
+  resolve_timeout: 5m
+
+route:
+  group_by: ['alertname', 'severity']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  receiver: 'email-telegram'  # ← Исправлено: ссылается на существующий receiver
+  routes:
+    - match:
+        severity: critical
+      receiver: 'email-telegram'
+    - match:
+        severity: warning
+      receiver: 'telegram-only'
+
+receivers:
+  - name: 'email-telegram'
+    email_configs:
+      - to: 'viacheslavallertbot@gmail.com'
+        from: 'viacheslavallertbot@gmail.com'
+        smarthost: 'smtp.gmail.com:587'
+        auth_username: 'viacheslavallertbot@gmail.com'
+        auth_password_file: '/run/secrets/email_password'
+        require_tls: true
+    telegram_configs:
+      - bot_token_file: '/run/secrets/telegram_bot_token'
+        chat_id: 285604151          # ← Без кавычек (это число)
+        send_resolved: true
+        parse_mode: 'HTML'
+
+  - name: 'telegram-only'
+    telegram_configs:
+      - bot_token_file: '/run/secrets/telegram_bot_token'
+        chat_id: 285604151          # ← Без кавычек
+        parse_mode: 'HTML'

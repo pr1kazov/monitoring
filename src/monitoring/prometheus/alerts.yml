@@ -1,0 +1,26 @@
+groups:
+  - name: critical-infrastructure
+    rules:
+      - alert: LowAvailableMemory
+        expr: node_memory_MemAvailable_bytes < 100 * 1024 * 1024
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Available memory < 100MB on {{ $labels.instance }}"
+
+      - alert: HighRAMUsage
+        expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) > 1 * 1024 * 1024 * 1024
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Used RAM > 1GB on {{ $labels.instance }}"
+
+      - alert: HighCPUByService
+        expr: sum(rate(container_cpu_usage_seconds_total{container=~".+-service"}[5m])) by (container) > 0.1
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU usage > 10% for container {{ $labels.container }}"

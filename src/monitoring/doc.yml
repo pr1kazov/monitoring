@@ -1,0 +1,170 @@
+version: '3.8'
+
+services:
+  prometheus:
+    image: prom/prometheus:v2.48.0
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.enable-lifecycle'
+    ports:
+      - "9090:9090"
+    networks:
+      - app-overlay-network
+    volumes:
+      - prometheus_data:/prometheus
+    configs:
+      - source: prometheus_config
+        target: /etc/prometheus/prometheus.yml
+      - source: alerts_config
+        target: /etc/prometheus/alerts.yml
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints: [node.role == manager]
+
+  loki:
+    image: grafana/loki:2.9.0
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "3100:3100"
+    networks:
+      - app-overlay-network
+    volumes:
+      - loki_data:/loki
+    configs:
+      - source: loki_config
+        target: /etc/loki/local-config.yaml
+    deploy:
+      mode: replicated
+      replicas: 1
+
+  promtail:
+    image: grafana/promtail:2.9.0
+    command: -config.file=/etc/promtail/config.yml
+    networks:
+      - app-overlay-network
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    configs:
+      - source: promtail_config
+        target: /etc/promtail/config.yml
+    deploy:
+      mode: global
+      resources:
+        limits:
+          memory: 256M
+
+  grafana:
+    image: grafana/grafana:10.2.0
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+    networks:
+      - app-overlay-network
+    volumes:
+      - grafana_data:/var/lib/grafana
+    configs:
+      - source: grafana_datasources
+        target: /etc/grafana/provisioning/datasources/datasources.yml
+      - source: grafana_dashboards
+        target: /etc/grafana/provisioning/dashboards/dashboards.yml
+    deploy:
+      mode: replicated
+      replicas: 1
+
+  alertmanager:
+    image: prom/alertmanager:v0.26.0
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+    ports:
+      - "9093:9093"
+    networks:
+      - app-overlay-network
+    volumes:
+      - alertmanager_data:/alertmanager
+    configs:
+      - source: alertmanager_config
+        target: /etc/alertmanager/alertmanager.yml
+    secrets:
+      - telegram_bot_token
+      - email_password
+    deploy:
+      mode: replicated
+      replicas: 1
+
+  node-exporter:
+    image: prom/node-exporter:v1.7.0
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    networks:
+      - app-overlay-network
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    deploy:
+      mode: global
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.0
+    networks:
+      - app-overlay-network
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    deploy:
+      mode: global
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.24.0
+    command: ['--config.file=/config/blackbox.yml']
+    networks:
+      - app-overlay-network
+    volumes:
+      - ./prometheus/blackbox.yml:/config/blackbox.yml:ro
+    deploy:
+      mode: replicated
+      replicas: 1
+
+networks:
+  app-overlay-network:
+    external: true
+    name: app-overlay-network
+
+volumes:
+  prometheus_data:
+  loki_data:
+  grafana_data:
+  alertmanager_data:
+
+configs:
+  prometheus_config:
+    file: ./prometheus/prometheus.yml
+  alerts_config:
+    file: ./prometheus/alerts.yml
+  loki_config:
+    file: ./loki/loki-local-config.yml
+  promtail_config:
+    file: ./loki/promtail-config.yml
+  alertmanager_config:
+    file: ./alertmanager/alertmanager.yml
+  grafana_datasources:
+    file: ./grafana/provisioning/datasources.yml
+  grafana_dashboards:
+    file: ./grafana/provisioning/dashboards.yml
+
+secrets:
+  telegram_bot_token:
+    external: true
+  email_password:
+    external: true

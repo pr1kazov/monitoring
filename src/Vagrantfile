@@ -1,0 +1,103 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+
+Vagrant.configure("2") do |config|
+
+  config.vm.box = "perk/ubuntu-2204-arm64"
+  config.vm.box_version = "20250702"
+
+  # Настройка сети и DNS
+  config.vm.provision "fix-network", type: "shell", run: "always", inline: <<-SHELL
+    sudo rm -f /etc/resolv.conf
+    sudo bash -c 'cat > /etc/resolv.conf << EOF
+nameserver 8.8.8.8
+nameserver 1.1.1.1
+EOF'
+    sudo sed -i 's|ports.ubuntu.com|mirror.yandex.ru|g' /etc/apt/sources.list || true
+  SHELL
+
+  # Установка Docker
+  config.vm.provision "docker-base", type: "shell", inline: <<-SHELL
+    sudo apt-get update
+    sudo apt-get install -y ca-certificates curl gnupg lsb-release
+    sudo mkdir -p /etc/apt/keyrings
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | sudo tee /etc/apt/sources.list.d/docker.list
+    sudo apt-get update
+    sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+    sudo usermod -aG docker vagrant
+    sudo systemctl enable docker
+    sudo systemctl start docker
+    echo "Docker установлен: $(docker --version)"
+  SHELL
+
+  config.vm.define "manager01" do |manager|
+    manager.vm.hostname = "manager01"
+
+    manager.vm.provider "qemu" do |qe|
+      qe.arch = "aarch64"
+      qe.memory = "6G"
+      qe.smp = "4"
+    end
+
+    # Проброс портов
+manager.vm.network "forwarded_port", guest: 22, host: 2222, id: "ssh"
+    manager.vm.network "forwarded_port", guest: 80, host: 8080   # nginx прокси
+    manager.vm.network "forwarded_port", guest: 8087, host: 8087 # gateway
+    manager.vm.network "forwarded_port", guest: 8081, host: 8081 # session-service
+    manager.vm.network "forwarded_port", guest: 8082, host: 8082 # hotel-service
+    manager.vm.network "forwarded_port", guest: 5432, host: 5432
+    manager.vm.network "forwarded_port", guest: 15672, host: 15672
+    manager.vm.network "forwarded_port", guest: 9000, host: 9000 # Portainer
+    manager.vm.network "forwarded_port", guest: 9090, host: 9090  # Prometheus
+    manager.vm.network "forwarded_port", guest: 3000, host: 3000  # Grafana
+    manager.vm.network "forwarded_port", guest: 3100, host: 3100  # Loki
+    manager.vm.network "forwarded_port", guest: 9093, host: 9093  # Alertmanager
+    manager.vm.network "forwarded_port", guest: 9100, host: 9100  # Node Exporter
+    manager.vm.network "forwarded_port", guest: 9115, host: 9115  # Blackbox Exporter
+    manager.vm.network "forwarded_port", guest: 8080, host: 8080  # cAdvisor
+    # Инициализация Swarm (ИСПРАВЛЕНА)
+    manager.vm.provision "swarm-init", type: "shell", inline: <<-SHELL
+      echo "=== Инициализация Swarm ==="
+      # Получаем IPv4 адрес
+      IPV4=$(ip -4 addr show eth0 | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -1)
+      
+      # Инициализируем Swarm только если не активен
+      if ! docker info 2>/dev/null | grep -q "Swarm: active"; then
+        echo "Инициализация с IP: $IPV4"
+        docker swarm init --advertise-addr $IPV4
+        docker network create --driver overlay --attachable app-overlay-network
+      else
+        echo "Swarm уже инициализирован"
+      fi
+      
+      echo "=== Swarm готов ==="
+      docker node ls 2>/dev/null || echo "Ожидание инициализации..."
+    SHELL
+
+    # Запуск стека
+    manager.vm.provision "start-services", type: "shell", inline: <<-SHELL
+      cd /vagrant
+      echo "=== Запуск сервисов ==="
+
+      # Ждем инициализацию Swarm
+      sleep 5
+
+      # Проверяем наличие docker-compose-swarm.yml
+      if [ -f docker-compose-swarm.yml ]; then
+        docker stack deploy -c docker-compose-swarm.yml myapp 2>/dev/null || {
+          echo "Stack deploy не удался, используем docker compose"
+          docker compose up -d
+        }
+      else
+        docker compose up -d
+      fi
+
+      echo "=== Сервисы запущены ==="
+      sleep 10
+      docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+    SHELL
+  end
+
+  config.vm.synced_folder ".", "/vagrant", type: "rsync", rsync__exclude: [".vagrant/", ".git/", "node_modules/"]
+end
